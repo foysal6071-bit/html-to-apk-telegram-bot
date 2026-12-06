@@ -143,6 +143,12 @@ jobs:
           import android.widget.LinearLayout;
           import android.widget.TextView;
           import android.widget.Toast;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.widget.GridLayout;
           import com.getcapacitor.BridgeActivity;
           import java.nio.charset.StandardCharsets;
           import java.security.MessageDigest;
@@ -277,30 +283,177 @@ jobs:
               }
 
               private void showUnlockDialog() {
-                  lockDialogShowing = true;
-                  EditText input = pinInput();
-                  AlertDialog dialog = new AlertDialog.Builder(this)
-                      .setTitle("App Locked")
-                      .setMessage("অ্যাপ ব্যবহার করতে আপনার PIN দিন।")
-                      .setView(input)
-                      .setCancelable(false)
-                      .setPositiveButton("Unlock", null)
-                      .create();
-                  dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                  showPinScreen("unlock", "", "");
+              }
+
+              private int dp(float value) {
+                  return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+              }
+
+              private GradientDrawable circleBackground(int color, int strokeColor) {
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setShape(GradientDrawable.OVAL);
+                  bg.setColor(color);
+                  if (strokeColor != 0) bg.setStroke(dp(1), strokeColor);
+                  return bg;
+              }
+
+              private TextView makeText(String value, int size, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(value);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  t.setGravity(Gravity.CENTER);
+                  return t;
+              }
+
+              private void showPinScreen(String mode, String firstPin, String entered) {
+                  final android.app.Dialog screen = new android.app.Dialog(this);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER_HORIZONTAL);
+                  root.setPadding(dp(28), dp(28), dp(28), dp(24));
+                  root.setBackgroundColor(Color.BLACK);
+
+                  TextView lock = makeText("♙", 42, Color.WHITE);
+                  lock.setBackground(circleBackground(0xff171719, 0xff29292d));
+                  LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(92), dp(92));
+                  iconParams.topMargin = dp(42);
+                  lock.setLayoutParams(iconParams);
+                  root.addView(lock);
+
+                  String heading = mode.equals("unlock") ? "Enter PIN" :
+                      mode.equals("current") ? "Enter Current PIN" :
+                      mode.equals("new") ? "Set New PIN" : "Confirm New PIN";
+                  TextView title = makeText(heading, 28, Color.WHITE);
+                  title.setTypeface(null, android.graphics.Typeface.BOLD);
+                  LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+                  titleParams.topMargin = dp(34);
+                  root.addView(title, titleParams);
+
+                  String subtitle = mode.equals("unlock") ? "Unlock to continue" :
+                      mode.equals("current") ? "Verify your current PIN" :
+                      mode.equals("new") ? "Enter a new 4–6 digit PIN" : "Enter your new PIN again";
+                  TextView sub = makeText(subtitle, 16, 0xff929297);
+                  LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
+                  subParams.topMargin = dp(16);
+                  root.addView(sub, subParams);
+
+                  TextView dots = makeText("○  ○  ○  ○  ○  ○", 23, Color.WHITE);
+                  LinearLayout.LayoutParams dotsParams = new LinearLayout.LayoutParams(-1, dp(44));
+                  dotsParams.topMargin = dp(24);
+                  root.addView(dots, dotsParams);
+
+                  TextView error = makeText("", 13, 0xffff6b6b);
+                  root.addView(error, new LinearLayout.LayoutParams(-1, dp(24)));
+
+                  GridLayout keypad = new GridLayout(this);
+                  keypad.setColumnCount(3);
+                  LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, dp(390));
+                  gridParams.topMargin = dp(22);
+                  root.addView(keypad, gridParams);
+
+                  final String[] current = {entered};
+                  Runnable refresh = () -> {
+                      StringBuilder display = new StringBuilder();
+                      int count = Math.max(4, Math.min(6, current[0].length() + 1));
+                      for (int i = 0; i < count; i++) display.append(i < current[0].length() ? "●" : "○").append("  ");
+                      dots.setText(display.toString().trim());
+                  };
+
+                  for (int i = 1; i <= 12; i++) {
+                      final String key = i == 10 ? "" : i == 11 ? "0" : i == 12 ? "⌫" : String.valueOf(i);
+                      TextView button = makeText(key, i == 12 ? 28 : 30, Color.WHITE);
+                      button.setBackground(key.isEmpty() ? null : circleBackground(0xff171719, 0xff29292d));
+                      GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
+                      cell.width = 0;
+                      cell.height = dp(112);
+                      cell.columnSpec = GridLayout.spec((i - 1) % 3, 1f);
+                      cell.rowSpec = GridLayout.spec((i - 1) / 3);
+                      cell.setMargins(dp(5), dp(3), dp(5), dp(3));
+                      button.setLayoutParams(cell);
+                      if (!key.isEmpty()) button.setOnClickListener(v -> {
+                          error.setText("");
+                          if (key.equals("⌫")) {
+                              if (!current[0].isEmpty()) current[0] = current[0].substring(0, current[0].length() - 1);
+                          } else if (current[0].length() < 6) {
+                              current[0] += key;
+                          }
+                          refresh.run();
+                          if (current[0].length() >= 4 && current[0].length() <= 6) {
+                              // PIN is submitted with the checkmark below; user may enter 5 or 6 digits.
+                          }
+                      });
+                      keypad.addView(button);
+                  }
+
+                  TextView submit = makeText("✓", 28, Color.WHITE);
+                  submit.setBackground(circleBackground(0xff252529, 0xff414147));
+                  LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(64), dp(64));
+                  submitParams.topMargin = dp(12);
+                  root.addView(submit, submitParams);
+                  submit.setOnClickListener(v -> {
+                      String pin = current[0];
+                      if (!pin.matches("[0-9]{4,6}")) {
+                          error.setText("Enter 4–6 digits");
+                          return;
+                      }
                       SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                      String salt = prefs.getString("pin_salt", "");
-                      String expected = prefs.getString("pin_hash", "");
-                      String actual = hashPin(salt, input.getText().toString());
-                      if (!expected.isEmpty() && constantTimeEquals(expected, actual)) {
+                      if (mode.equals("unlock") || mode.equals("current")) {
+                          String actual = hashPin(prefs.getString("pin_salt", ""), pin);
+                          if (!constantTimeEquals(prefs.getString("pin_hash", ""), actual)) {
+                              current[0] = "";
+                              refresh.run();
+                              error.setText("Incorrect PIN");
+                              return;
+                          }
+                          if (mode.equals("unlock")) {
+                              needsUnlock = false;
+                              lockDialogShowing = false;
+                              screen.dismiss();
+                          } else {
+                              screen.dismiss();
+                              showPinScreen("new", "", "");
+                          }
+                      } else if (mode.equals("new")) {
+                          screen.dismiss();
+                          showPinScreen("confirm", pin, "");
+                      } else {
+                          if (!pin.equals(firstPin)) {
+                              current[0] = "";
+                              refresh.run();
+                              error.setText("PINs do not match. Try again.");
+                              return;
+                          }
+                          savePin(pin);
                           needsUnlock = false;
                           lockDialogShowing = false;
-                          dialog.dismiss();
-                      } else {
-                          input.setError("ভুল PIN");
-                          input.setText("");
+                          screen.dismiss();
+                          Toast.makeText(this, "PIN changed successfully", Toast.LENGTH_SHORT).show();
                       }
-                  }));
-                  dialog.show();
+                  });
+
+                  TextView change = makeText(mode.equals("unlock") ? "Change PIN?" : " ", 16, 0xff929297);
+                  LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(64));
+                  changeParams.topMargin = dp(42);
+                  root.addView(change, changeParams);
+                  if (mode.equals("unlock")) {
+                      change.setOnClickListener(v -> {
+                          screen.dismiss();
+                          showPinScreen("current", "", "");
+                      });
+                  }
+
+                  screen.setContentView(root);
+                  Window window = screen.getWindow();
+                  if (window != null) {
+                      window.setBackgroundDrawableResource(android.R.color.transparent);
+                      window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+                      window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                  }
+                  screen.setCancelable(false);
+                  screen.show();
+                  if (window != null) window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
               }
 
               private String hashPin(String salt, String pin) {
