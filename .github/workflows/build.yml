@@ -126,7 +126,7 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const path = require('path');
-          const packagePath = process.env.PKG.replace(/\\./g, '/');
+          const packagePath = process.env.PKG.replace(/\./g, '/');
           const activityPath = path.join('android/app/src/main/java', packagePath, 'MainActivity.java');
           fs.mkdirSync(path.dirname(activityPath), { recursive: true });
           const activity = `package ${process.env.PKG};
