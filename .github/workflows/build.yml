@@ -5,8 +5,15 @@ on:
     inputs:
       chat_id:
         required: true
+      mode:
+        required: false
+        default: html
       html_id:
-        required: true
+        required: false
+        default: none
+      url:
+        required: false
+        default: none
       app_name:
         required: true
       pkg:
@@ -27,7 +34,9 @@ jobs:
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       CHAT_ID: ${{ github.event.inputs.chat_id }}
+      MODE: ${{ github.event.inputs.mode }}
       HTML_ID: ${{ github.event.inputs.html_id }}
+      WEB_URL: ${{ github.event.inputs.url }}
       APP_NAME: ${{ github.event.inputs.app_name }}
       PKG: ${{ github.event.inputs.pkg }}
       ICON_ID: ${{ github.event.inputs.icon_id }}
@@ -69,10 +78,32 @@ jobs:
             curl -sL "https://api.telegram.org/file/bot$BOT_TOKEN/$FP" -o "$2"
           }
           mkdir -p www
-          dl "$HTML_ID" www/index.html
+          if [ "$MODE" = "web" ]; then
+            echo '<!doctype html><html><head><meta charset="utf-8"><title>App</title></head><body></body></html>' > www/index.html
+          else
+            dl "$HTML_ID" www/index.html
+          fi
           npm init -y
           npm i --no-audit --no-fund --prefer-offline @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "$APP_NAME" "$PKG" --web-dir=www
+          if [ "$MODE" = "web" ]; then
+            rm -f capacitor.config.ts
+            node -e '
+              const fs = require("fs");
+              const url = process.env.WEB_URL;
+              const cfg = {
+                appId: process.env.PKG,
+                appName: process.env.APP_NAME,
+                webDir: "www",
+                server: {
+                  url: url,
+                  cleartext: url.startsWith("http://"),
+                  allowNavigation: ["*"]
+                }
+              };
+              fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
+            '
+          fi
           npx cap add android
           npx cap sync
           if [ "$ICON_ID" != "none" ]; then
@@ -153,9 +184,9 @@ jobs:
         run: |
           if [ -z "$MSG_ID" ]; then exit 0; fi
           case "${{ job.status }}" in
-            success) T="✅ Done! Your APK has been sent." ;;
-            cancelled) T="🚫 Build cancelled." ;;
-            *) T="❌ Build failed. Please try again." ;;
+            success) T="Done! Your APK has been sent." ;;
+            cancelled) T="Build cancelled." ;;
+            *) T="Build failed. Please try again." ;;
           esac
           curl -s "https://api.telegram.org/bot$BOT_TOKEN/editMessageText" \
             -d chat_id="$CHAT_ID" -d message_id="$MSG_ID" \
