@@ -129,11 +129,11 @@ jobs:
           const manifestPath = 'android/app/src/main/AndroidManifest.xml';
           let manifest = fs.readFileSync(manifestPath, 'utf8');
 
-          const hasGetUserMedia = /\\bgetUserMedia\\s*\\(/i.test(html);
-          const camera = /\\bgetUserMedia\\s*\\([\\s\\S]{0,5000}?(?:video\\s*:\\s*(?:true|\\{))/i.test(html)
-            || /<input\\b[^>]*type\\s*=\\s*["']file["'][^>]*capture[^>]*(?:image|video)|<input\\b[^>]*capture[^>]*type\\s*=\\s*["']file["']/i.test(html);
-          const microphone = /\\bgetUserMedia\\s*\\([\\s\\S]{0,5000}?(?:audio\\s*:\\s*(?:true|\\{))/i.test(html);
-          const geolocation = /navigator\\s*\\.\\s*geolocation|watchPosition\\s*\\(|getCurrentPosition\\s*\\(/i.test(html);
+          const hasGetUserMedia = /\bgetUserMedia\s*\(/i.test(html);
+          const camera = /\bgetUserMedia\s*\([\s\S]{0,5000}?(?:video\s*:\s*(?:true|\{))/i.test(html)
+            || /<input\b[^>]*type\s*=\s*["']file["'][^>]*capture[^>]*(?:image|video)|<input\b[^>]*capture[^>]*type\s*=\s*["']file["']/i.test(html);
+          const microphone = /\bgetUserMedia\s*\([\s\S]{0,5000}?(?:audio\s*:\s*(?:true|\{))/i.test(html);
+          const geolocation = /navigator\s*\.\s*geolocation|watchPosition\s*\(|getCurrentPosition\s*\(/i.test(html);
 
           // If constraints are assembled dynamically, the scanner cannot know
           // which media source is requested; include both so Android can prompt
@@ -141,12 +141,13 @@ jobs:
           const permissions = [];
           if (camera || (hasGetUserMedia && !microphone)) permissions.push('android.permission.CAMERA');
           if (microphone || (hasGetUserMedia && !camera)) permissions.push('android.permission.RECORD_AUDIO');
+          if (hasGetUserMedia && !camera && !microphone) permissions.push('android.permission.RECORD_AUDIO');
           if (geolocation) permissions.push('android.permission.ACCESS_COARSE_LOCATION', 'android.permission.ACCESS_FINE_LOCATION');
 
           const missing = permissions.filter(p => !manifest.includes('android:name="' + p + '"'));
           if (missing.length) {
-            const lines = missing.map(p => '    <uses-permission android:name="' + p + '" />').join('\\n');
-            manifest = manifest.replace('</manifest>', lines + '\\n</manifest>');
+            const lines = missing.map(p => '    <uses-permission android:name="' + p + '" />').join('\n');
+            manifest = manifest.replace('</manifest>', lines + '\n</manifest>');
             fs.writeFileSync(manifestPath, manifest);
           }
 
@@ -154,7 +155,7 @@ jobs:
             camera: permissions.includes('android.permission.CAMERA'),
             microphone: permissions.includes('android.permission.RECORD_AUDIO'),
             geolocation,
-            filePicker: /<input\\b[^>]*type\\s*=\\s*["']file["']/i.test(html),
+            filePicker: /<input\b[^>]*type\s*=\s*["']file["']/i.test(html),
             storageRuntimePermission: false
           }));
           console.log('Added Android permissions:', missing.length ? missing.join(', ') : 'none');
