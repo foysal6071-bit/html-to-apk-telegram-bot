@@ -120,12 +120,21 @@ jobs:
 
           npx cap add android
 
+          # For URL builds, inspect the current landing page; local HTML builds
+          # inspect the uploaded document. This is a static feature scan.
+          if [ "$MODE" = "web" ]; then
+            curl -fsSL --max-time 30 "$WEB_URL" -o /tmp/permission-scan.html || {
+              echo "Could not inspect URL for permissions: $WEB_URL"
+              exit 1
+            }
+          fi
+
           # Detect browser features used by this build and add only their Android
-          # runtime permissions. Capacitor's BridgeWebChromeClient requests these
-          # permissions at the moment the web page uses the corresponding API.
+          # runtime permissions. Capacitor requests them when the feature is used.
           node <<'NODE'
           const fs = require('fs');
-          const html = fs.readFileSync('www/index.html', 'utf8');
+          const htmlPath = process.env.MODE === 'web' ? '/tmp/permission-scan.html' : 'www/index.html';
+          const html = fs.readFileSync(htmlPath, 'utf8');
           const manifestPath = 'android/app/src/main/AndroidManifest.xml';
           let manifest = fs.readFileSync(manifestPath, 'utf8');
 
