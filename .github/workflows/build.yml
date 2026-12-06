@@ -1,4 +1,5 @@
 name: Build APK
+run-name: Build ${{ github.event.inputs.build_id }}
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +12,9 @@ on:
       pkg:
         required: true
       icon_id:
+        required: false
+        default: none
+      build_id:
         required: false
         default: none
 
@@ -35,6 +39,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Install ImageMagick
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick jq
       - name: Prepare app
         run: |
           dl() {
@@ -56,7 +64,11 @@ jobs:
               d=${pair%%:*}
               s=${pair##*:}
               for n in ic_launcher ic_launcher_round; do
-                convert "icon_src[0]" -resize ${s}x${s}! "$RES/mipmap-$d/$n.png"
+                if command -v magick >/dev/null; then
+                  magick "icon_src[0]" -resize ${s}x${s}! "$RES/mipmap-$d/$n.png"
+                else
+                  convert "icon_src[0]" -resize ${s}x${s}! "$RES/mipmap-$d/$n.png"
+                fi
               done
             done
           fi
