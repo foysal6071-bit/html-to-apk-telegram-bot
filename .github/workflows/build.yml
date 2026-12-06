@@ -4,12 +4,26 @@ on:
     inputs:
       chat_id:
         required: true
-      html_url:
+      html_id:
         required: true
+      app_name:
+        required: true
+      pkg:
+        required: true
+      icon_id:
+        required: false
+        default: none
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      CHAT_ID: ${{ github.event.inputs.chat_id }}
+      HTML_ID: ${{ github.event.inputs.html_id }}
+      APP_NAME: ${{ github.event.inputs.app_name }}
+      PKG: ${{ github.event.inputs.pkg }}
+      ICON_ID: ${{ github.event.inputs.icon_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,13 +35,29 @@ jobs:
           java-version: 21
       - name: Prepare app
         run: |
+          dl() {
+            FP=$(curl -s "https://api.telegram.org/bot$BOT_TOKEN/getFile?file_id=$1" | jq -r .result.file_path)
+            curl -sL "https://api.telegram.org/file/bot$BOT_TOKEN/$FP" -o "$2"
+          }
           mkdir -p www
-          curl -L "${{ github.event.inputs.html_url }}" -o www/index.html
+          dl "$HTML_ID" www/index.html
           npm init -y
           npm i @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init MyApp com.my.app --web-dir=www
+          npx cap init "$APP_NAME" "$PKG" --web-dir=www
           npx cap add android
           npx cap sync
+          if [ "$ICON_ID" != "none" ]; then
+            dl "$ICON_ID" icon_src
+            RES=android/app/src/main/res
+            rm -rf $RES/mipmap-anydpi-v26
+            for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+              d=${pair%%:*}
+              s=${pair##*:}
+              for n in ic_launcher ic_launcher_round; do
+                convert "icon_src[0]" -resize ${s}x${s}! "$RES/mipmap-$d/$n.png"
+              done
+            done
+          fi
       - name: Fix Kotlin conflict
         run: |
           cat >> android/app/build.gradle << 'EOF'
@@ -44,6 +74,6 @@ jobs:
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - name: Send APK
         run: |
-          curl -F chat_id=${{ github.event.inputs.chat_id }} \
-          -F document=@android/app/build/outputs/apk/debug/app-debug.apk \
-          https://api.telegram.org/bot${{ secrets.BOT_TOKEN }}/sendDocument
+          curl -F chat_id="$CHAT_ID" \
+          -F "document=@android/app/build/outputs/apk/debug/app-debug.apk;filename=$APP_NAME.apk" \
+          https://api.telegram.org/bot$BOT_TOKEN/sendDocument
