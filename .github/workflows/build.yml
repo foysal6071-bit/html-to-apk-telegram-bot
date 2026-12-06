@@ -203,7 +203,7 @@ jobs:
                       .setTitle("App Lock চালু করবেন?")
                       .setMessage("আপনি কি এই অ্যাপে PIN Lock ব্যবহার করতে চান?")
                       .setCancelable(false)
-                      .setPositiveButton("Yes", (dialog, which) -> requestNewPin())
+                      .setPositiveButton("Yes", (dialog, which) -> showPinScreen("new", "", ""))
                       .setNegativeButton("No", (dialog, which) -> {
                           getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                               .putBoolean("setup_done", true).putBoolean("enabled", false).apply();
@@ -276,7 +276,8 @@ jobs:
                       String hash = hashPin(saltHex, pin);
                       getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                           .putBoolean("setup_done", true).putBoolean("enabled", true)
-                          .putString("pin_salt", saltHex).putString("pin_hash", hash).apply();
+                          .putString("pin_salt", saltHex).putString("pin_hash", hash)
+                          .putInt("pin_length", pin.length()).apply();
                   } catch (Exception e) {
                       Toast.makeText(this, "PIN save করা যায়নি", Toast.LENGTH_LONG).show();
                   }
