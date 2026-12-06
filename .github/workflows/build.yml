@@ -24,6 +24,8 @@ jobs:
       APP_NAME: ${{ github.event.inputs.app_name }}
       PKG: ${{ github.event.inputs.pkg }}
       ICON_ID: ${{ github.event.inputs.icon_id }}
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      RUN_NO: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,8 +60,14 @@ jobs:
               done
             done
           fi
-      - name: Fix Kotlin conflict
+      - name: Fix Kotlin conflict and set release
         run: |
+          echo "$KEYSTORE_B64" | base64 -d > android/release.jks
+          sed -i "s/versionCode 1/versionCode $RUN_NO/" android/app/build.gradle
+          cat >> android/app/proguard-rules.pro << 'EOF'
+          -keep class com.getcapacitor.** { *; }
+          -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+          EOF
           cat >> android/app/build.gradle << 'EOF'
 
           configurations.all {
@@ -69,11 +77,29 @@ jobs:
                   force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
               }
           }
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("../release.jks")
+                      storePassword "android123"
+                      keyAlias "key"
+                      keyPassword "android123"
+                  }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled true
+                      shrinkResources true
+                      signingConfig signingConfigs.release
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+          }
           EOF
       - name: Build
-        run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+        run: cd android && chmod +x gradlew && ./gradlew assembleRelease
       - name: Send APK
         run: |
           curl -F chat_id="$CHAT_ID" \
-          -F "document=@android/app/build/outputs/apk/debug/app-debug.apk;filename=$APP_NAME.apk" \
+          -F "document=@android/app/build/outputs/apk/release/app-release.apk;filename=$APP_NAME.apk" \
           https://api.telegram.org/bot$BOT_TOKEN/sendDocument
