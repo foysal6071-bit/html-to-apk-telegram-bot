@@ -17,6 +17,9 @@ on:
       build_id:
         required: false
         default: none
+      msg_id:
+        required: false
+        default: ""
 
 jobs:
   build:
@@ -28,6 +31,7 @@ jobs:
       APP_NAME: ${{ github.event.inputs.app_name }}
       PKG: ${{ github.event.inputs.pkg }}
       ICON_ID: ${{ github.event.inputs.icon_id }}
+      MSG_ID: ${{ github.event.inputs.msg_id }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
       RUN_NO: ${{ github.run_number }}
     steps:
@@ -121,3 +125,16 @@ jobs:
           curl -F chat_id="$CHAT_ID" \
           -F "document=@android/app/build/outputs/apk/release/app-release.apk;filename=$APP_NAME.apk" \
           https://api.telegram.org/bot$BOT_TOKEN/sendDocument
+      - name: Update status message
+        if: always()
+        run: |
+          if [ -z "$MSG_ID" ]; then exit 0; fi
+          case "${{ job.status }}" in
+            success) T="✅ Done! Your APK has been sent." ;;
+            cancelled) T="🚫 Build cancelled." ;;
+            *) T="❌ Build failed. Please try again." ;;
+          esac
+          curl -s "https://api.telegram.org/bot$BOT_TOKEN/editMessageText" \
+            -d chat_id="$CHAT_ID" -d message_id="$MSG_ID" \
+            --data-urlencode text="$T" \
+            -d reply_markup='{"inline_keyboard":[]}'
