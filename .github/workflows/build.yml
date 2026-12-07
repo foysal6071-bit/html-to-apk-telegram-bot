@@ -126,14 +126,16 @@ jobs:
           const fs = require('fs');
           const manifestPath = 'android/app/src/main/AndroidManifest.xml';
           let manifest = fs.readFileSync(manifestPath, 'utf8');
-          const activityPattern = /(<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*)(\\s*\\/>|>)/;
-          if (!activityPattern.test(manifest)) {
+          const activityTag = manifest.match(/<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>/);
+          if (!activityTag) {
             throw new Error('Could not find the MainActivity declaration in AndroidManifest.xml');
           }
-          manifest = manifest.replace(activityPattern, (match, opening, ending) => {
-            const cleanOpening = opening.replace(/\\s+android:screenOrientation="[^"]*"/, '');
-            return cleanOpening + ' android:screenOrientation="user"' + ending;
-          });
+          let updatedTag = activityTag[0].replace(/\s+android:screenOrientation="[^"]*"/, '');
+          updatedTag = updatedTag.replace(/\s*\/>$/, ' android:screenOrientation="user" />');
+          if (updatedTag === activityTag[0]) {
+            updatedTag = updatedTag.replace(/>$/, ' android:screenOrientation="user">');
+          }
+          manifest = manifest.replace(activityTag[0], updatedTag);
           fs.writeFileSync(manifestPath, manifest);
           console.log('Configured MainActivity to respect the user Auto Rotate setting.');
           NODE
