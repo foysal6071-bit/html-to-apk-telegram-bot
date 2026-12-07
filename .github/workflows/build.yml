@@ -629,7 +629,7 @@ jobs:
             }`;
             fs.writeFileSync(target, source);
             console.log('Using the supplied HTML PIN lock for HTML-to-APK.');
-            NODE
+          NODE
           fi
 
           # For URL builds, inspect the current landing page; local HTML builds
