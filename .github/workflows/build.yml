@@ -162,6 +162,24 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+
+                  // Keep Android status and navigation bars visually consistent.
+                  // Dark background with light system icons/buttons.
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                      getWindow().setStatusBarColor(Color.rgb(16, 24, 32));
+                      getWindow().setNavigationBarColor(Color.rgb(16, 24, 32));
+                  }
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                      int flags = getWindow().getDecorView().getSystemUiVisibility();
+                      flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                      flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                      getWindow().getDecorView().setSystemUiVisibility(flags);
+                  }
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                      getWindow().setStatusBarContrastEnforced(false);
+                      getWindow().setNavigationBarContrastEnforced(false);
+                  }
+
                   CookieManager cookieManager = CookieManager.getInstance();
                   cookieManager.setAcceptCookie(true);
                   WebView webView = getBridge() != null ? getBridge().getWebView() : null;
