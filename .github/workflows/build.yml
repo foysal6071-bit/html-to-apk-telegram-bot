@@ -597,6 +597,33 @@ jobs:
           console.log('Enabled persistent WebView cookies and DOM storage:', activityPath);
           NODE
 
+          # Remove the old native PIN/setup screen; the supplied HTML PIN lock is used instead.
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const pkg = process.env.PKG;
+          const target = path.join('android/app/src/main/java', pkg.replace(/\\./g, '/'), 'MainActivity.java');
+          const source = `package ${pkg};
+          import android.os.Bundle;
+          import android.webkit.CookieManager;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              CookieManager.getInstance().setAcceptCookie(true);
+              WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+              if (webView != null) webView.getSettings().setDomStorageEnabled(true);
+              if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                  checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+              }
+            }
+          }`;
+          fs.writeFileSync(target, source);
+          console.log('Removed the old native App Lock screen.');
+          NODE
+
           # For URL builds, inspect the current landing page; local HTML builds
           # inspect the uploaded document. This is a static feature scan.
           if [ "$MODE" = "web" ]; then
@@ -646,6 +673,38 @@ jobs:
           }));
           console.log('Added Android permissions:', missing.length ? missing.join(', ') : 'none');
           NODE
+
+
+          # Replace the previous native App Lock page with the supplied HTML PIN lock.
+          if [ "$MODE" != "web" ]; then
+            node <<'NODE'
+            const fs = require('fs');
+            const html = fs.readFileSync('www/index.html', 'utf8');
+            let lock = fs.readFileSync('pin_lock.html', 'utf8');
+            lock = lock.replace(
+              "setTimeout(()=>{dots.classList.remove('ok');setMode('unlock');},1000);",
+              "setTimeout(()=>{dots.classList.remove('ok');window.parent.postMessage({type:'pin-unlocked'},'*');},500);"
+            );
+            lock = lock.replace(
+              "  forgot.onclick=()=>setMode(mode==='unlock'?'old':'unlock');",
+              "  window.addEventListener('message',e=>{if(e.data&&e.data.type==='pin-relock')setMode('unlock');});\n  forgot.onclick=()=>setMode(mode==='unlock'?'old':'unlock');"
+            );
+            const bodyMatch = html.match(/<body\\b[^>]*>([\\s\\S]*?)<\\/body>/i);
+            if (!bodyMatch) throw new Error('Could not find the HTML body to protect with PIN lock.');
+            const app = bodyMatch[1];
+            const wrapped = '<div id="__app_content" style="display:none">' + app + '</div>' +
+              '<div id="__pin_overlay" style="position:fixed;inset:0;z-index:2147483647;background:#000">' +
+              '<iframe id="__pin_frame" title="App PIN Lock" style="display:block;width:100%;height:100%;border:0" allow="clipboard-read; clipboard-write"></iframe></div>' +
+              '<script>(function(){const frame=document.getElementById("__pin_frame"),overlay=document.getElementById("__pin_overlay"),app=document.getElementById("__app_content");' +
+              'frame.srcdoc=' + JSON.stringify(lock) + ';' +
+              'window.addEventListener("message",e=>{if(e.source===frame.contentWindow&&e.data&&e.data.type==="pin-unlocked"){overlay.style.display="none";app.style.display="";}});' +
+              'document.addEventListener("visibilitychange",()=>{if(document.hidden){app.style.display="none";overlay.style.display="";frame.contentWindow.postMessage({type:"pin-relock"},"*");}});' +
+              '})();</script>';
+            const updated = html.replace(bodyMatch[0], bodyMatch[0].replace(bodyMatch[1], wrapped));
+            fs.writeFileSync('www/index.html', updated);
+            console.log('Injected custom HTML PIN lock.');
+            NODE
+          fi
 
           npx cap sync
 
