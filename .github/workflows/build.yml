@@ -33,7 +33,59 @@ on:
         default: "no"
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      valid: ${{ steps.check.outputs.valid }}
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      CHAT_ID: ${{ github.event.inputs.chat_id }}
+      WEB_URL: ${{ github.event.inputs.url }}
+      MODE: ${{ github.event.inputs.mode }}
+      APP_LOCK: ${{ github.event.inputs.app_lock }}
+      MSG_ID: ${{ github.event.inputs.msg_id }}
+      LOCK_KEYSTORE_B64: ${{ secrets.LOCK_KEYSTORE_B64 }}
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+    steps:
+      - name: Validate URL and signing key before building
+        id: check
+        shell: bash
+        run: |
+          fail() {
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            local message="$1"
+            if [ -n "$MSG_ID" ]; then
+              curl -s "https://api.telegram.org/bot$BOT_TOKEN/editMessageText" \
+                -d chat_id="$CHAT_ID" -d message_id="$MSG_ID" \
+                --data-urlencode "text=$message" >/dev/null || true
+            else
+              curl -s "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
+                -d chat_id="$CHAT_ID" --data-urlencode "text=$message" >/dev/null || true
+            fi
+          }
+          if [ "$MODE" = "web" ]; then
+            if ! node -e 'try { const u = new URL(process.env.WEB_URL); if (!["http:", "https:"].includes(u.protocol) || !u.hostname || !u.hostname.includes(".")) process.exit(1); } catch { process.exit(1); }'; then
+              fail "Invalid URL. Please send a valid website URL (example: https://google.com/) and start the APK build again."
+              exit 0
+            fi
+            if ! curl -fsSL --max-time 25 "$WEB_URL" -o /dev/null; then
+              fail "This website URL could not be reached: $WEB_URL. Please check the spelling (example: https://google.com/) and start the APK build again."
+              exit 0
+            fi
+          fi
+          if [ "$APP_LOCK" = "yes" ] && [ -z "$LOCK_KEYSTORE_B64" ]; then
+            fail "App Lock build cannot start: LOCK_KEYSTORE_B64 signing key is not configured in GitHub Actions Secrets. Please configure it, then start the build again."
+            exit 0
+          fi
+          if [ "$APP_LOCK" != "yes" ] && [ -z "$KEYSTORE_B64" ]; then
+            fail "Build cannot start: KEYSTORE_B64 signing key is not configured in GitHub Actions Secrets. Please configure it, then start the build again."
+            exit 0
+          fi
+          echo "valid=true" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: preflight
+    if: needs.preflight.outputs.valid == 'true'
     runs-on: ubuntu-latest
 
     env:
