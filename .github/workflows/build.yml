@@ -220,7 +220,7 @@ jobs:
                   String js = "(function(){var m=document.querySelector('meta[name=theme-color]');var c=m&&m.content;if(!c){var e=document.querySelector('body')||document.documentElement;c=getComputedStyle(e).backgroundColor;}return c||'';})()";
                   webView.evaluateJavascript(js, value -> {
                       try {
-                          String css = value == null ? "" : value.replace("\\\"","").trim();
+                          String css = value == null || value.length < 2 ? "" : value.substring(1, value.length - 1).trim();
                           int color = Color.parseColor(css);
                           getWindow().setStatusBarColor(color);
                           getWindow().setNavigationBarColor(color);
