@@ -181,6 +181,12 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
+                  // Android 13+ requires runtime permission before showing notifications.
+                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+                  }
+
                   // Keep Android status and navigation bars visually consistent.
                   // Dark background with light system icons/buttons.
                   if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
@@ -545,7 +551,7 @@ jobs:
           // If constraints are assembled dynamically, the scanner cannot know
           // which media source is requested; include both so Android can prompt
           // only when the page actually calls getUserMedia().
-          const permissions = [];
+          const permissions = ['android.permission.POST_NOTIFICATIONS'];
           if (camera || (hasGetUserMedia && !microphone)) permissions.push('android.permission.CAMERA');
           if (microphone || (hasGetUserMedia && !camera)) permissions.push('android.permission.RECORD_AUDIO');
           if (hasGetUserMedia && !camera && !microphone) permissions.push('android.permission.RECORD_AUDIO');
