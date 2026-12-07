@@ -705,7 +705,7 @@ jobs:
             const updated = html.slice(0, bodyStart) + wrapped + html.slice(bodyClose);
             fs.writeFileSync('www/index.html', updated);
             console.log('Injected custom HTML PIN lock.');
-            NODE
+          NODE
           fi
 
           npx cap sync
