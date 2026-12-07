@@ -597,32 +597,36 @@ jobs:
           console.log('Enabled persistent WebView cookies and DOM storage:', activityPath);
           NODE
 
-          # Remove the old native PIN/setup screen; the supplied HTML PIN lock is used instead.
-          node <<'NODE'
-          const fs = require('fs');
-          const path = require('path');
-          const pkg = process.env.PKG;
-          const target = path.join('android/app/src/main/java', pkg.split('.').join('/'), 'MainActivity.java');
-          const source = `package ${pkg};
-          import android.os.Bundle;
-          import android.webkit.CookieManager;
-          import android.webkit.WebView;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-            @Override public void onCreate(Bundle savedInstanceState) {
-              super.onCreate(savedInstanceState);
-              CookieManager.getInstance().setAcceptCookie(true);
-              WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-              if (webView != null) webView.getSettings().setDomStorageEnabled(true);
-              if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                  checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+          # Keep the native PIN lock for Web-to-APK builds, because those apps load
+          # the remote website instead of the local www/index.html file. For HTML-to-APK,
+          # use the supplied HTML PIN lock injected below.
+          if [ "$MODE" != "web" ]; then
+            node <<'NODE'
+            const fs = require('fs');
+            const path = require('path');
+            const pkg = process.env.PKG;
+            const target = path.join('android/app/src/main/java', pkg.split('.').join('/'), 'MainActivity.java');
+            const source = `package ${pkg};
+            import android.os.Bundle;
+            import android.webkit.CookieManager;
+            import android.webkit.WebView;
+            import com.getcapacitor.BridgeActivity;
+            public class MainActivity extends BridgeActivity {
+              @Override public void onCreate(Bundle savedInstanceState) {
+                super.onCreate(savedInstanceState);
+                CookieManager.getInstance().setAcceptCookie(true);
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView != null) webView.getSettings().setDomStorageEnabled(true);
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                  requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+                }
               }
-            }
-          }`;
-          fs.writeFileSync(target, source);
-          console.log('Removed the old native App Lock screen.');
-          NODE
+            }`;
+            fs.writeFileSync(target, source);
+            console.log('Using the supplied HTML PIN lock for HTML-to-APK.');
+            NODE
+          fi
 
           # For URL builds, inspect the current landing page; local HTML builds
           # inspect the uploaded document. This is a static feature scan.
