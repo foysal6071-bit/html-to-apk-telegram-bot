@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PIN Lock</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+  html,body{margin:0;height:100%;background:#000;color:#F5F5F7;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  #lock{min-height:100%;display:flex;flex-direction:column;align-items:center;padding:clamp(28px,7vh,72px) 24px calc(32px + env(safe-area-inset-bottom,0px))}
+  .ic{width:58px;height:58px;border-radius:50%;background:#121214;border:1px solid #232326;display:flex;align-items:center;justify-content:center}
+  h1{margin:18px 0 6px;font-size:22px;font-weight:600}
+  p{margin:0;font-size:13.5px;color:#9A9AA3}
+  #dots{display:flex;gap:16px;margin:28px 0 32px;min-height:14px}
+  #dots span{flex:none;width:14px;height:14px;border-radius:50%;border:1.5px solid #4A4A52;transition:background .15s}
+  #dots span.on{background:#F5F5F7;border-color:#F5F5F7}
+  #dots.shake{animation:sh .4s}
+  #dots.shake span{border-color:#FF453A;background:#FF453A}
+  @keyframes sh{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+  #pad{display:grid;grid-template-columns:repeat(3,68px);gap:15px 25px}
+  .k{width:68px;height:68px;border-radius:50%;border:1px solid #232326;background:#121214;color:#F5F5F7;display:flex;flex-direction:column;align-items:center;justify-content:center;font:inherit;cursor:pointer;padding:0}
+  .k{position:relative;overflow:hidden;transition:transform .15s cubic-bezier(.3,1.6,.5,1),background .25s,box-shadow .25s;touch-action:manipulation;user-select:none}
+  .k:active{transform:scale(.88);background:#2a2a2f;box-shadow:0 0 18px rgba(255,255,255,.12);transition:transform .06s,background .06s}
+  .k.ok:not(:disabled):active{box-shadow:0 0 22px rgba(10,132,255,.6)}
+  .rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.35);transform:scale(0);animation:rip .55s ease-out forwards;pointer-events:none}
+  @keyframes rip{to{transform:scale(1);opacity:0}}
+  #dots span.pop{animation:pop .3s cubic-bezier(.3,1.8,.5,1)}
+  @keyframes pop{0%{transform:scale(.3)}100%{transform:scale(1)}}
+  #lock{animation:fade .35s ease}
+  #dots.ok span{background:#32D74B;border-color:#32D74B}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .k .n{font-size:25px;line-height:27px}
+  .k .s{font-size:8.5px;letter-spacing:1.5px;color:#9A9AA3;height:10px;margin-top:1px}
+  button,button:focus,button:focus-visible,a:focus{outline:none!important}
+  .k.ghost{border-color:transparent;background:transparent}
+  .k.ok{font-size:16px;font-weight:600;border-color:transparent;background:#0A84FF}
+  .k.ok:disabled{background:#121214;color:#4A4A52;border-color:#232326;cursor:default}
+  #forgot{margin-top:auto;padding-top:16px;font-size:13px;color:#9A9AA3;background:none;border:0;cursor:pointer;font-family:inherit}
+  #lockbtn{margin-top:16px;padding:12px 28px;border-radius:24px;border:1px solid #232326;background:#121214;color:#F5F5F7;font:inherit;cursor:pointer}
+  *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  img,svg{-webkit-user-drag:none;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="lock">
+  <div class="ic">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#F5F5F7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+  </div>
+  <h1 id="title">Enter PIN</h1>
+  <p id="hint">Enter your 4–6 digit PIN</p>
+  <div id="dots"></div>
+  <div id="pad"></div>
+  <button id="forgot">Change PIN</button>
+</div>
+<script>
+  ['contextmenu','selectstart','copy','cut','dragstart'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault()));
+  const KEY='pinlock_pin';
+  let PIN=null;
+  try{PIN=localStorage.getItem(KEY)||null;}catch(e){}
+  const subs=['','ABC','DEF','GHI','JKL','MNO','PQRS','TUV','WXYZ'];
+  const pad=document.getElementById('pad'), dots=document.getElementById('dots');
+  const hint=document.getElementById('hint'), title=document.getElementById('title'), forgot=document.getElementById('forgot');
+  const TEXT={
+    create:['Create PIN','Choose a 4\u20136 digit PIN'],
+    unlock:['Enter PIN','Enter your 4\u20136 digit PIN'],
+    old:['Current PIN','Enter your current PIN'],
+    new:['New PIN','Choose a 4\u20136 digit PIN'],
+    confirm:['Confirm PIN','Enter the new PIN again']
+  };
+  let val='', mode='unlock', tmp='';
+
+  function key(label,fn,cls){
+    const b=document.createElement('button');
+    b.className='k '+(cls||'');
+    b.innerHTML=label;
+    b.onclick=fn;
+    b.addEventListener('pointerdown',e=>{
+      if(b.disabled) return;
+      const r=b.getBoundingClientRect(), d=Math.max(r.width,r.height)*2;
+      const w=document.createElement('span');
+      w.className='rip';
+      w.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(e.clientX-r.left-d/2)+'px;top:'+(e.clientY-r.top-d/2)+'px';
+      b.appendChild(w);
+      setTimeout(()=>w.remove(),600);
+      if(navigator.vibrate) navigator.vibrate(8);
+    });
+    return b;
+  }
+  for(let i=1;i<=9;i++){
+    pad.appendChild(key('<span class="n">'+i+'</span><span class="s">'+subs[i-1]+'</span>',()=>press(String(i))));
+  }
+  const okBtn=key('OK',()=>{if(val.length>=4)check();},'ok');
+  okBtn.disabled=true;
+  pad.appendChild(key('<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#F5F5F7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m13 10 4 4m0-4-4 4"/></svg>',()=>{val=val.slice(0,-1);draw();},'ghost'));
+  pad.appendChild(key('<span class="n">0</span><span class="s"></span>',()=>press('0')));
+  pad.appendChild(okBtn);
+
+  let grow=false;
+  function draw(){
+    const n=Math.max(1,val.length);
+    dots.innerHTML='';
+    for(let i=0;i<n;i++){const d=document.createElement('span');if(i<val.length)d.className='on'+(i===val.length-1&&grow?' pop':'');dots.appendChild(d);}
+    okBtn.disabled=val.length<4;
+  }
+  function setMode(m,msg){
+    mode=m; val=''; draw();
+    title.textContent=TEXT[m][0];
+    hint.textContent=msg||TEXT[m][1];
+    forgot.textContent=m==='unlock'?'Change PIN':'Cancel';
+    forgot.style.visibility=m==='create'||(m==='confirm'&&!PIN)?'hidden':'visible';
+  }
+  function press(n){
+    if(val.length>=6) return;
+    val+=n; grow=true; draw(); grow=false;
+    if(val.length===6) setTimeout(check,150);
+  }
+  function wrong(msg,next){
+    dots.classList.add('shake');
+    hint.textContent=msg;
+    if(navigator.vibrate) navigator.vibrate(200);
+    setTimeout(()=>{dots.classList.remove('shake');if(next)setMode(next,msg);else{val='';draw();}},450);
+  }
+  function check(){
+    if(mode==='unlock'){
+      if(val===PIN){
+        dots.classList.add('ok');
+        hint.textContent='Unlocked';
+        setTimeout(()=>{dots.classList.remove('ok');setMode('unlock');},1000);
+      }else wrong('Wrong PIN, try again');
+    }else if(mode==='old'){
+      if(val===PIN) setMode('new'); else wrong('Wrong PIN, try again');
+    }else if(mode==='new'||mode==='create'){
+      tmp=val; setMode('confirm');
+    }else if(mode==='confirm'){
+      if(val===tmp){
+        const wasNew=!PIN;
+        PIN=tmp;
+        try{localStorage.setItem(KEY,PIN);}catch(e){}
+        setMode('unlock',wasNew?'PIN set successfully':'PIN changed successfully');
+      }else wrong("PINs don't match, try again",PIN?'new':'create');
+    }
+  }
+  forgot.onclick=()=>setMode(mode==='unlock'?'old':'unlock');
+  document.addEventListener('keydown',e=>{
+    if(/^\d$/.test(e.key)) press(e.key);
+    else if(e.key==='Backspace'){val=val.slice(0,-1);draw();}
+    else if(e.key==='Enter'&&val.length>=4) check();
+  });
+  setMode(PIN?'unlock':'create');
+</script>
+</body>
+</html>
