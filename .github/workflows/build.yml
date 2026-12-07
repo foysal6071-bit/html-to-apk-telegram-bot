@@ -28,6 +28,9 @@ on:
       msg_id:
         required: false
         default: ""
+      app_lock:
+        required: false
+        default: "no"
 
 jobs:
   build:
@@ -43,6 +46,7 @@ jobs:
       PKG: ${{ github.event.inputs.pkg }}
       ICON_ID: ${{ github.event.inputs.icon_id }}
       MSG_ID: ${{ github.event.inputs.msg_id }}
+      APP_LOCK: ${{ github.event.inputs.app_lock }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
       RUN_NO: ${{ github.run_number }}
 
@@ -218,7 +222,7 @@ jobs:
                   if (lockDialogShowing) return;
                   SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                   if (!prefs.getBoolean("setup_done", false)) {
-                      showLockChoice();
+                      showPinScreen("new", "", "");
                   } else if (prefs.getBoolean("enabled", false) && needsUnlock) {
                       showUnlockDialog();
                   }
@@ -600,7 +604,7 @@ jobs:
           # Keep the native PIN lock for Web-to-APK builds, because those apps load
           # the remote website instead of the local www/index.html file. For HTML-to-APK,
           # use the supplied HTML PIN lock injected below.
-          if [ "$MODE" != "web" ]; then
+          if [ "$APP_LOCK" != "yes" ]; then
             node <<'NODE'
             const fs = require('fs');
             const path = require('path');
@@ -679,38 +683,7 @@ jobs:
           NODE
 
 
-          # Replace the previous native App Lock page with the supplied HTML PIN lock.
-          if [ "$MODE" != "web" ]; then
-            node <<'NODE'
-            const fs = require('fs');
-            const html = fs.readFileSync('www/index.html', 'utf8');
-            let lock = fs.readFileSync('pin_lock.html', 'utf8');
-            lock = lock.replace(
-              "setTimeout(()=>{dots.classList.remove('ok');setMode('unlock');},1000);",
-              "setTimeout(()=>{dots.classList.remove('ok');window.parent.postMessage({type:'pin-unlocked'},'*');},500);"
-            );
-            lock = lock.replace(
-              "  forgot.onclick=()=>setMode(mode==='unlock'?'old':'unlock');",
-              "  window.addEventListener('message',e=>{if(e.data&&e.data.type==='pin-relock')setMode('unlock');});\n  forgot.onclick=()=>setMode(mode==='unlock'?'old':'unlock');"
-            );
-            const bodyOpen = html.match(/<body[^>]*>/i);
-            const bodyClose = html.toLowerCase().lastIndexOf('</body>');
-            if (!bodyOpen || bodyClose < 0) throw new Error('Could not find the HTML body to protect with PIN lock.');
-            const bodyStart = bodyOpen.index + bodyOpen[0].length;
-            const app = html.slice(bodyStart, bodyClose);
-            const wrapped = '<div id="__app_content" style="display:none">' + app + '</div>' +
-              '<div id="__pin_overlay" style="position:fixed;inset:0;z-index:2147483647;background:#000">' +
-              '<iframe id="__pin_frame" title="App PIN Lock" style="display:block;width:100%;height:100%;border:0" allow="clipboard-read; clipboard-write"></iframe></div>' +
-              '<script>(function(){const frame=document.getElementById("__pin_frame"),overlay=document.getElementById("__pin_overlay"),app=document.getElementById("__app_content");' +
-              'frame.srcdoc=new TextDecoder().decode(Uint8Array.from(atob(\"' + Buffer.from(lock, 'utf8').toString('base64') + '\"),c=>c.charCodeAt(0)));' +
-              'window.addEventListener("message",e=>{if(e.source===frame.contentWindow&&e.data&&e.data.type==="pin-unlocked"){overlay.style.display="none";app.style.display="";}});' +
-              'document.addEventListener("visibilitychange",()=>{if(document.hidden){app.style.display="none";overlay.style.display="";frame.contentWindow.postMessage({type:"pin-relock"},"*");}});' +
-              '})();</script>';
-            const updated = html.slice(0, bodyStart) + wrapped + html.slice(bodyClose);
-            fs.writeFileSync('www/index.html', updated);
-            console.log('Injected custom HTML PIN lock.');
-          NODE
-          fi
+          # App Lock is handled by the native MainActivity only when selected in Telegram.
 
           npx cap sync
 
