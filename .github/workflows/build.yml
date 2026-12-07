@@ -430,9 +430,9 @@ jobs:
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setGravity(Gravity.CENTER_HORIZONTAL);
                   root.setPadding(dp(20), dp(16), dp(20), dp(16));
-                  root.setBackgroundColor(Color.BLACK);
+                  root.setBackgroundColor(0xff10151d);
 
-                  TextView lock = makeText("♙", 42, Color.WHITE);
+                  TextView lock = makeText("🔒", 34, Color.WHITE);
                   lock.setBackground(circleBackground(0xff171719, 0xff29292d));
                   LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(64), dp(64));
                   iconParams.topMargin = dp(4);
@@ -456,10 +456,21 @@ jobs:
                   subParams.topMargin = dp(6);
                   root.addView(sub, subParams);
 
-                  TextView dots = makeText("○  ○  ○  ○  ○  ○", 23, Color.WHITE);
+                  LinearLayout dots = new LinearLayout(this);
+                  dots.setOrientation(LinearLayout.HORIZONTAL);
+                  dots.setGravity(Gravity.CENTER);
                   LinearLayout.LayoutParams dotsParams = new LinearLayout.LayoutParams(-1, dp(38));
                   dotsParams.topMargin = dp(10);
                   root.addView(dots, dotsParams);
+                  final TextView[] pinDots = new TextView[6];
+                  for (int i = 0; i < pinDots.length; i++) {
+                      TextView dot = makeText("", 12, Color.WHITE);
+                      dot.setBackground(circleBackground(0xff10151d, 0xff657080));
+                      LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(12), dp(12));
+                      dotParams.setMargins(dp(7), 0, dp(7), 0);
+                      dots.addView(dot, dotParams);
+                      pinDots[i] = dot;
+                  }
 
                   TextView error = makeText("", 13, 0xffff6b6b);
                   root.addView(error, new LinearLayout.LayoutParams(-1, dp(20)));
@@ -472,16 +483,17 @@ jobs:
 
                   final String[] current = {entered};
                   Runnable refresh = () -> {
-                      StringBuilder display = new StringBuilder();
-                      int count = Math.max(4, Math.min(6, current[0].length() + 1));
-                      for (int i = 0; i < count; i++) display.append(i < current[0].length() ? "●" : "○").append("  ");
-                      dots.setText(display.toString().trim());
+                      for (int i = 0; i < pinDots.length; i++) {
+                          pinDots[i].setBackground(circleBackground(
+                              i < current[0].length() ? 0xff8bd5c7 : 0xff10151d,
+                              i < current[0].length() ? 0xff8bd5c7 : 0xff657080));
+                      }
                   };
 
                   for (int i = 1; i <= 12; i++) {
                       final String key = i == 10 ? "" : i == 11 ? "0" : i == 12 ? "⌫" : String.valueOf(i);
                       TextView button = makeText(key, i == 12 ? 28 : 30, Color.WHITE);
-                      button.setBackground(key.isEmpty() ? null : circleBackground(0xff171719, 0xff29292d));
+                      button.setBackground(key.isEmpty() ? null : roundedBackground(0xff202733, 0xff344151));
                       GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
                       cell.width = 0;
                       cell.height = dp(62);
@@ -505,7 +517,7 @@ jobs:
                   }
 
                   TextView submit = makeText("✓", 28, Color.WHITE);
-                  submit.setBackground(circleBackground(0xff252529, 0xff414147));
+                  submit.setBackground(circleBackground(0xff168578, 0xff8bd5c7));
                   LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(46), dp(46));
                   submitParams.gravity = Gravity.CENTER_HORIZONTAL;
                   submitParams.topMargin = dp(4);
