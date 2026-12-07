@@ -279,7 +279,7 @@ jobs:
                   String js = "(function(){var m=document.querySelector('meta[name=theme-color]');var c=m&&m.content;if(!c){var e=document.querySelector('body')||document.documentElement;c=getComputedStyle(e).backgroundColor;}if(/^rgba?/.test(c)){var n=c.match(/[0-9.]+/g);c='#'+n.slice(0,3).map(function(x){return Math.round(+x).toString(16).padStart(2,'0');}).join('');}return c||'#101820';})()";
                   webView.evaluateJavascript(js, value -> {
                       try {
-                          String css = value == null || value.length < 2 ? "" : value.substring(1, value.length - 1).trim();
+                          String css = value == null || value.length() < 2 ? "" : value.substring(1, value.length() - 1).trim();
                           int color = Color.parseColor(css);
                           getWindow().setStatusBarColor(color);
                           getWindow().setNavigationBarColor(color);
