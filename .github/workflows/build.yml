@@ -183,11 +183,9 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  // Android 13+ requires runtime permission before showing notifications.
-                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
-                  }
+                  // Runtime permissions declared for features detected in the HTML are requested
+                  // together on the first launch. Denied permissions can still be requested
+                  // later by the native/WebView feature flow when that feature is used.
 
                   // Keep Android status and navigation bars visually consistent.
                   // Dark background with light system icons/buttons.
@@ -215,6 +213,46 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
+                  SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  if (!prefs.getBoolean("initial_runtime_permissions_requested", false)) {
+                      java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+                      try {
+                          android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(
+                              getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS);
+                          if (info.requestedPermissions != null) {
+                              for (String permission : info.requestedPermissions) {
+                                  boolean runtimePermission =
+                                      permission.equals("android.permission.CAMERA") ||
+                                      permission.equals("android.permission.RECORD_AUDIO") ||
+                                      permission.equals("android.permission.ACCESS_COARSE_LOCATION") ||
+                                      permission.equals("android.permission.ACCESS_FINE_LOCATION") ||
+                                      (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                       permission.equals("android.permission.POST_NOTIFICATIONS"));
+                                  if (runtimePermission &&
+                                      checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                      missing.add(permission);
+                                  }
+                              }
+                          }
+                      } catch (Exception e) {
+                          android.util.Log.e("MainActivity", "Unable to inspect declared permissions", e);
+                      }
+                      prefs.edit().putBoolean("initial_runtime_permissions_requested", true).apply();
+                      if (!missing.isEmpty()) {
+                          requestPermissions(missing.toArray(new String[0]), 1001);
+                          return;
+                      }
+                  }
+                  showStartupLockFlow();
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == 1001) showStartupLockFlow();
+              }
+
+              private void showStartupLockFlow() {
                   if (lockDialogShowing) return;
                   SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                   if (!prefs.getBoolean("setup_done", false)) {
