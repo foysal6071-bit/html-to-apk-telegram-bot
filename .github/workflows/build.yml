@@ -183,11 +183,9 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  // Android 13+ requires runtime permission before showing notifications.
-                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
-                  }
+                  // Runtime permissions declared for features detected in the HTML are requested
+                  // together on the first launch. Denied permissions can still be requested
+                  // later by the native/WebView feature flow when that feature is used.
 
                   // Keep Android status and navigation bars visually consistent.
                   // Dark background with light system icons/buttons.
@@ -215,6 +213,46 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
+                  SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  if (!prefs.getBoolean("initial_runtime_permissions_requested", false)) {
+                      java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+                      try {
+                          android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(
+                              getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS);
+                          if (info.requestedPermissions != null) {
+                              for (String permission : info.requestedPermissions) {
+                                  boolean runtimePermission =
+                                      permission.equals("android.permission.CAMERA") ||
+                                      permission.equals("android.permission.RECORD_AUDIO") ||
+                                      permission.equals("android.permission.ACCESS_COARSE_LOCATION") ||
+                                      permission.equals("android.permission.ACCESS_FINE_LOCATION") ||
+                                      (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                       permission.equals("android.permission.POST_NOTIFICATIONS"));
+                                  if (runtimePermission &&
+                                      checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                      missing.add(permission);
+                                  }
+                              }
+                          }
+                      } catch (Exception e) {
+                          android.util.Log.e("MainActivity", "Unable to inspect declared permissions", e);
+                      }
+                      prefs.edit().putBoolean("initial_runtime_permissions_requested", true).apply();
+                      if (!missing.isEmpty()) {
+                          requestPermissions(missing.toArray(new String[0]), 1001);
+                          return;
+                      }
+                  }
+                  showStartupLockFlow();
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == 1001) showStartupLockFlow();
+              }
+
+              private void showStartupLockFlow() {
                   if (lockDialogShowing) return;
                   SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                   if (!prefs.getBoolean("setup_done", false)) {
@@ -254,41 +292,41 @@ jobs:
                   final android.app.Dialog dialog = new android.app.Dialog(this);
                   LinearLayout card = new LinearLayout(this);
                   card.setOrientation(LinearLayout.VERTICAL);
-                  card.setPadding(dp(24), dp(26), dp(24), dp(22));
+                  card.setPadding(dp(22), dp(24), dp(22), dp(22));
                   card.setBackground(roundedBackground(0xff17191f, 0xff30343d));
 
-                  TextView icon = makeText("●", 24, 0xff8bd5c7);
+                  TextView icon = makeText("🔐", 25, 0xff8bd5c7);
                   icon.setBackground(circleBackground(0xff263b3a, 0));
-                  LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(58), dp(58));
+                  LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(56), dp(56));
                   iconParams.gravity = Gravity.CENTER_HORIZONTAL;
                   card.addView(icon, iconParams);
 
-                  TextView title = makeText("Protect your app", 23, Color.WHITE);
+                  TextView title = makeText("Secure your app", 23, Color.WHITE);
                   title.setTypeface(null, android.graphics.Typeface.BOLD);
                   LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-                  titleParams.topMargin = dp(20);
+                  titleParams.topMargin = dp(16);
                   card.addView(title, titleParams);
 
-                  TextView message = makeText("Set up a PIN to help keep your app private. You can change this later in App Lock settings.", 15, 0xffb7bdc8);
+                  TextView message = makeText("Protect your privacy with a personal PIN. You can change or disable App Lock any time.", 14, 0xffb7bdc8);
                   message.setGravity(Gravity.CENTER);
                   LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
-                  messageParams.topMargin = dp(10);
+                  messageParams.topMargin = dp(8);
                   card.addView(message, messageParams);
 
                   LinearLayout actions = new LinearLayout(this);
                   actions.setOrientation(LinearLayout.HORIZONTAL);
                   actions.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(50));
-                  actionsParams.topMargin = dp(24);
+                  LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(48));
+                  actionsParams.topMargin = dp(20);
 
-                  TextView later = makeText("NOT NOW", 13, 0xffc5cbd5);
+                  TextView later = makeText("SKIP FOR NOW", 11, 0xffc5cbd5);
                   later.setTypeface(null, android.graphics.Typeface.BOLD);
                   later.setBackground(roundedBackground(0xff292d35, 0));
                   LinearLayout.LayoutParams laterParams = new LinearLayout.LayoutParams(0, -1, 1f);
                   laterParams.setMargins(0, 0, dp(8), 0);
                   actions.addView(later, laterParams);
 
-                  TextView enable = makeText("ENABLE LOCK", 13, 0xff10211f);
+                  TextView enable = makeText("SET UP LOCK", 12, 0xff10211f);
                   enable.setTypeface(null, android.graphics.Typeface.BOLD);
                   enable.setBackground(roundedBackground(0xff8bd5c7, 0));
                   LinearLayout.LayoutParams enableParams = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -424,69 +462,86 @@ jobs:
               }
 
               private void showPinScreen(String mode, String firstPin, String entered) {
+                  lockDialogShowing = true;
                   final android.app.Dialog screen = new android.app.Dialog(this);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setGravity(Gravity.CENTER_HORIZONTAL);
-                  root.setPadding(dp(28), dp(28), dp(28), dp(24));
-                  root.setBackgroundColor(Color.BLACK);
+                  root.setPadding(dp(20), dp(16), dp(20), dp(16));
+                  root.setBackgroundColor(0xff10151d);
 
-                  TextView lock = makeText("♙", 42, Color.WHITE);
+                  TextView lock = makeText("🔐", 32, Color.WHITE);
                   lock.setBackground(circleBackground(0xff171719, 0xff29292d));
-                  LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(76), dp(76));
-                  iconParams.topMargin = dp(10);
+                  LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(64), dp(64));
+                  iconParams.topMargin = dp(4);
                   lock.setLayoutParams(iconParams);
                   root.addView(lock);
 
                   String heading = mode.equals("unlock") ? "Enter PIN" :
                       mode.equals("current") ? "Enter Current PIN" :
                       mode.equals("new") ? "Set New PIN" : "Confirm New PIN";
-                  TextView title = makeText(heading, 28, Color.WHITE);
+                  TextView title = makeText(heading, 24, Color.WHITE);
                   title.setTypeface(null, android.graphics.Typeface.BOLD);
                   LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-                  titleParams.topMargin = dp(20);
+                  titleParams.topMargin = dp(12);
                   root.addView(title, titleParams);
 
                   String subtitle = mode.equals("unlock") ? "Unlock to continue" :
                       mode.equals("current") ? "Verify your current PIN" :
                       mode.equals("new") ? "Enter a new 4–6 digit PIN" : "Enter your new PIN again";
-                  TextView sub = makeText(subtitle, 16, 0xff929297);
+                  TextView sub = makeText(subtitle, 14, 0xff929297);
                   LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
-                  subParams.topMargin = dp(8);
+                  subParams.topMargin = dp(6);
                   root.addView(sub, subParams);
 
-                  TextView dots = makeText("○  ○  ○  ○  ○  ○", 23, Color.WHITE);
-                  LinearLayout.LayoutParams dotsParams = new LinearLayout.LayoutParams(-1, dp(44));
-                  dotsParams.topMargin = dp(16);
+                  LinearLayout dots = new LinearLayout(this);
+                  dots.setOrientation(LinearLayout.HORIZONTAL);
+                  dots.setGravity(Gravity.CENTER);
+                  LinearLayout.LayoutParams dotsParams = new LinearLayout.LayoutParams(-1, dp(42));
+                  dotsParams.topMargin = dp(10);
                   root.addView(dots, dotsParams);
+                  final TextView[] pinDots = new TextView[6];
+                  for (int i = 0; i < pinDots.length; i++) {
+                      TextView dot = makeText("", 12, Color.WHITE);
+                      dot.setBackground(circleBackground(0xff10151d, 0xff657080));
+                      LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(13), dp(13));
+                      dotParams.setMargins(dp(6), 0, dp(6), 0);
+                      dots.addView(dot, dotParams);
+                      pinDots[i] = dot;
+                  }
 
                   TextView error = makeText("", 13, 0xffff6b6b);
-                  root.addView(error, new LinearLayout.LayoutParams(-1, dp(24)));
+                  root.addView(error, new LinearLayout.LayoutParams(-1, dp(20)));
 
                   GridLayout keypad = new GridLayout(this);
                   keypad.setColumnCount(3);
-                  LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, dp(300));
-                  gridParams.topMargin = dp(10);
+                  LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, dp(270));
+                  gridParams.topMargin = dp(6);
                   root.addView(keypad, gridParams);
 
                   final String[] current = {entered};
                   Runnable refresh = () -> {
-                      StringBuilder display = new StringBuilder();
-                      int count = Math.max(4, Math.min(6, current[0].length() + 1));
-                      for (int i = 0; i < count; i++) display.append(i < current[0].length() ? "●" : "○").append("  ");
-                      dots.setText(display.toString().trim());
+                      int length = Math.min(current[0].length(), pinDots.length);
+                      for (int i = 0; i < pinDots.length; i++) {
+                          boolean filled = i < length;
+                          pinDots[i].setBackground(circleBackground(
+                              filled ? 0xff8bd5c7 : 0xff10151d,
+                              filled ? 0xff8bd5c7 : 0xff657080));
+                      }
                   };
+                  // Draw the initial PIN state immediately, then refresh after every key press.
+                  refresh.run();
 
                   for (int i = 1; i <= 12; i++) {
                       final String key = i == 10 ? "" : i == 11 ? "0" : i == 12 ? "⌫" : String.valueOf(i);
                       TextView button = makeText(key, i == 12 ? 28 : 30, Color.WHITE);
-                      button.setBackground(key.isEmpty() ? null : circleBackground(0xff171719, 0xff29292d));
+                      button.setBackground(key.isEmpty() ? null : roundedBackground(0xff202733, 0xff344151));
                       GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
                       cell.width = 0;
-                      cell.height = dp(75);
+                      cell.height = dp(62);
                       cell.columnSpec = GridLayout.spec((i - 1) % 3, 1f);
                       cell.rowSpec = GridLayout.spec((i - 1) / 3);
-                      cell.setMargins(dp(5), dp(3), dp(5), dp(3));
+                      cell.setMargins(dp(4), dp(2), dp(4), dp(2));
                       button.setLayoutParams(cell);
                       if (!key.isEmpty()) button.setOnClickListener(v -> {
                           error.setText("");
@@ -504,9 +559,10 @@ jobs:
                   }
 
                   TextView submit = makeText("✓", 28, Color.WHITE);
-                  submit.setBackground(circleBackground(0xff252529, 0xff414147));
-                  LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(50), dp(50));
-                  submitParams.topMargin = dp(8);
+                  submit.setBackground(circleBackground(0xff168578, 0xff8bd5c7));
+                  LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(46), dp(46));
+                  submitParams.gravity = Gravity.CENTER_HORIZONTAL;
+                  submitParams.topMargin = dp(4);
                   root.addView(submit, submitParams);
                   submit.setOnClickListener(v -> {
                       String pin = current[0];
@@ -550,8 +606,8 @@ jobs:
                   });
 
                   TextView change = makeText(mode.equals("unlock") ? "Change PIN?" : " ", 16, 0xff929297);
-                  LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(40));
-                  changeParams.topMargin = dp(10);
+                  LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(36));
+                  changeParams.topMargin = dp(6);
                   root.addView(change, changeParams);
                   if (mode.equals("unlock")) {
                       change.setOnClickListener(v -> {
