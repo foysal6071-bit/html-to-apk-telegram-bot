@@ -182,6 +182,8 @@ jobs:
               private static final String PREFS = "web_to_apk_app_lock";
               private boolean lockDialogShowing = false;
               private boolean needsUnlock = true;
+              private int failedPinAttempts = 0;
+              private long pinLockoutUntil = 0L;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -499,11 +501,18 @@ jobs:
                   root.addView(keypad, gridParams);
 
                   final String[] current = {entered};
+                  final TextView[] submitButton = {null};
                   Runnable refresh = () -> {
                       StringBuilder display = new StringBuilder();
                       int count = Math.max(4, Math.min(6, current[0].length() + 1));
                       for (int i = 0; i < count; i++) display.append(i < current[0].length() ? "●" : "○").append("  ");
                       dots.setText(display.toString().trim());
+                      boolean validPin = current[0].matches("[0-9]{4,6}");
+                      if (submitButton[0] != null) {
+                          submitButton[0].setBackground(circleBackground(validPin ? 0xff8bd5c7 : 0xff252529, validPin ? 0xffb5fff0 : 0xff414147));
+                          submitButton[0].setTextColor(validPin ? 0xff10211f : Color.WHITE);
+                          submitButton[0].setElevation(validPin ? dp(10) : dp(0));
+                      }
                   };
 
                   for (int i = 1; i <= 12; i++) {
@@ -533,6 +542,7 @@ jobs:
                   }
 
                   TextView submit = makeText("✓", 28, Color.WHITE);
+                  submitButton[0] = submit;
                   submit.setBackground(circleBackground(0xff252529, 0xff414147));
                   LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(50), dp(50));
                   submitParams.topMargin = dp(8);
@@ -549,9 +559,31 @@ jobs:
                           if (!constantTimeEquals(prefs.getString("pin_hash", ""), actual)) {
                               current[0] = "";
                               refresh.run();
-                              error.setText("Incorrect PIN");
+                              failedPinAttempts++;
+                              if (failedPinAttempts >= 3) {
+                                  failedPinAttempts = 0;
+                                  pinLockoutUntil = android.os.SystemClock.elapsedRealtime() + 30000L;
+                                  for (int i = 0; i < keypad.getChildCount(); i++) keypad.getChildAt(i).setEnabled(false);
+                                  submit.setEnabled(false);
+                                  final Runnable[] countdown = new Runnable[1];
+                                  countdown[0] = () -> {
+                                      long remaining = pinLockoutUntil - android.os.SystemClock.elapsedRealtime();
+                                      if (remaining <= 0) {
+                                          error.setText("");
+                                          for (int i = 0; i < keypad.getChildCount(); i++) keypad.getChildAt(i).setEnabled(true);
+                                          submit.setEnabled(true);
+                                      } else {
+                                          error.setText("Too many wrong PINs. Try again in " + ((remaining + 999) / 1000) + "s");
+                                          error.postDelayed(countdown[0], 1000);
+                                      }
+                                  };
+                                  countdown[0].run();
+                              } else {
+                                  error.setText("Incorrect PIN (" + failedPinAttempts + "/3)");
+                              }
                               return;
                           }
+                          failedPinAttempts = 0;
                           if (mode.equals("unlock")) {
                               needsUnlock = false;
                               lockDialogShowing = false;
