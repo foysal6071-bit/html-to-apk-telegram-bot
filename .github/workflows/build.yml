@@ -195,15 +195,10 @@ jobs:
 
                   // Keep Android status and navigation bars visually consistent.
                   // Dark background with light system icons/buttons.
+                  // Initial fallback; app theme colors are applied from the WebView below.
                   if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
                       getWindow().setStatusBarColor(Color.rgb(16, 24, 32));
                       getWindow().setNavigationBarColor(Color.rgb(16, 24, 32));
-                  }
-                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                      int flags = getWindow().getDecorView().getSystemUiVisibility();
-                      flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                      flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                      getWindow().getDecorView().setSystemUiVisibility(flags);
                   }
                   if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                       getWindow().setStatusBarContrastEnforced(false);
@@ -213,12 +208,42 @@ jobs:
                   CookieManager cookieManager = CookieManager.getInstance();
                   cookieManager.setAcceptCookie(true);
                   WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-                  if (webView != null) webView.getSettings().setDomStorageEnabled(true);
+                  if (webView != null) {
+                      webView.getSettings().setDomStorageEnabled(true);
+                      webView.postDelayed(() -> applyWebTheme(), 1200);
+                  }
+              }
+
+              private void applyWebTheme() {
+                  WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                  if (webView == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP) return;
+                  String js = "(function(){var m=document.querySelector('meta[name=theme-color]');var c=m&&m.content;if(!c){var e=document.querySelector('body')||document.documentElement;c=getComputedStyle(e).backgroundColor;}return c||'';})()";
+                  webView.evaluateJavascript(js, value -> {
+                      try {
+                          String css = value == null ? "" : value.replace("\\\"","").trim();
+                          int color = Color.parseColor(css);
+                          getWindow().setStatusBarColor(color);
+                          getWindow().setNavigationBarColor(color);
+                          double luminance = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
+                          int flags = getWindow().getDecorView().getSystemUiVisibility();
+                          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                              if (luminance > 0.58) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                              else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                          }
+                          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                              if (luminance > 0.58) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                              else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                          }
+                          getWindow().getDecorView().setSystemUiVisibility(flags);
+                      } catch (Exception ignored) { }
+                  });
               }
 
               @Override
               public void onResume() {
                   super.onResume();
+                  WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                  if (webView != null) webView.postDelayed(() -> applyWebTheme(), 1200);
                   if (lockDialogShowing) return;
                   SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                   if (!prefs.getBoolean("setup_done", false)) {
