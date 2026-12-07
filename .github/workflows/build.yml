@@ -473,7 +473,7 @@ jobs:
                   final String[] current = {entered};
                   Runnable refresh = () -> {
                       StringBuilder display = new StringBuilder();
-                      int count = Math.max(4, Math.min(6, current[0].length()));
+                      int count = Math.max(4, Math.min(6, current[0].length() + 1));
                       for (int i = 0; i < count; i++) display.append(i < current[0].length() ? "●" : "○").append("  ");
                       dots.setText(display.toString().trim());
                   };
