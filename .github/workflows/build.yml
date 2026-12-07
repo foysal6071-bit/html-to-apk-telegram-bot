@@ -93,6 +93,7 @@ jobs:
       APP_LOCK: ${{ github.event.inputs.app_lock }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
       LOCK_KEYSTORE_B64: ${{ secrets.LOCK_KEYSTORE_B64 }}
+      LOCK_KEYSTORE_PASSWORD: ${{ secrets.LOCK_KEYSTORE_PASSWORD }}
       RUN_NO: ${{ github.run_number }}
 
     steps:
@@ -101,6 +102,10 @@ jobs:
         run: |
           if [ "$APP_LOCK" = "yes" ] && [ -z "$LOCK_KEYSTORE_B64" ]; then
             echo "::error::LOCK_KEYSTORE_B64 secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ "$APP_LOCK" = "yes" ] && [ -z "$LOCK_KEYSTORE_PASSWORD" ]; then
+            echo "::error::LOCK_KEYSTORE_PASSWORD secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
             exit 1
           fi
           if [ "$APP_LOCK" != "yes" ] && [ -z "$KEYSTORE_B64" ]; then
@@ -870,9 +875,9 @@ jobs:
               signingConfigs {
                   release {
                       storeFile file("../release.jks")
-                      storePassword "android123"
-                      keyAlias "key"
-                      keyPassword "android123"
+                      storePassword System.getenv("LOCK_KEYSTORE_PASSWORD")
+                      keyAlias "app-lock"
+                      keyPassword System.getenv("LOCK_KEYSTORE_PASSWORD")
                   }
               }
 
