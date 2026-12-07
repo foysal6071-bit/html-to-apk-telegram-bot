@@ -532,39 +532,7 @@ jobs:
                   // Draw the initial PIN state immediately, then refresh after every key press.
                   refresh.run();
 
-                  for (int i = 1; i <= 12; i++) {
-                      final String key = i == 10 ? "" : i == 11 ? "0" : i == 12 ? "⌫" : String.valueOf(i);
-                      TextView button = makeText(key, i == 12 ? 28 : 30, Color.WHITE);
-                      button.setBackground(key.isEmpty() ? null : roundedBackground(0xff202733, 0xff344151));
-                      GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
-                      cell.width = 0;
-                      cell.height = dp(62);
-                      cell.columnSpec = GridLayout.spec((i - 1) % 3, 1f);
-                      cell.rowSpec = GridLayout.spec((i - 1) / 3);
-                      cell.setMargins(dp(4), dp(2), dp(4), dp(2));
-                      button.setLayoutParams(cell);
-                      if (!key.isEmpty()) button.setOnClickListener(v -> {
-                          error.setText("");
-                          if (key.equals("⌫")) {
-                              if (!current[0].isEmpty()) current[0] = current[0].substring(0, current[0].length() - 1);
-                          } else if (current[0].length() < 6) {
-                              current[0] += key;
-                          }
-                          refresh.run();
-                          if (current[0].length() >= 4 && current[0].length() <= 6) {
-                              // PIN is submitted with the checkmark below; user may enter 5 or 6 digits.
-                          }
-                      });
-                      keypad.addView(button);
-                  }
-
-                  TextView submit = makeText("✓", 28, Color.WHITE);
-                  submit.setBackground(circleBackground(0xff168578, 0xff8bd5c7));
-                  LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(46), dp(46));
-                  submitParams.gravity = Gravity.CENTER_HORIZONTAL;
-                  submitParams.topMargin = dp(4);
-                  root.addView(submit, submitParams);
-                  submit.setOnClickListener(v -> {
+                  Runnable submitPin = () -> {
                       String pin = current[0];
                       if (!pin.matches("[0-9]{4,6}")) {
                           error.setText("Enter 4–6 digits");
@@ -603,7 +571,38 @@ jobs:
                           screen.dismiss();
                           Toast.makeText(this, "PIN changed successfully", Toast.LENGTH_SHORT).show();
                       }
-                  });
+                  };
+
+                  // Bottom row: erase on the left, zero in the middle, submit on the right.
+                  for (int i = 1; i <= 12; i++) {
+                      final String key = i == 10 ? "⌫" : i == 11 ? "0" : i == 12 ? "✓" : String.valueOf(i);
+                      TextView button = makeText(key, (i == 10 || i == 12) ? 28 : 30, Color.WHITE);
+                      if (key.equals("✓")) {
+                          button.setBackground(roundedBackground(0xff168578, 0xff8bd5c7));
+                      } else {
+                          button.setBackground(roundedBackground(0xff202733, 0xff344151));
+                      }
+                      GridLayout.LayoutParams cell = new GridLayout.LayoutParams();
+                      cell.width = 0;
+                      cell.height = dp(62);
+                      cell.columnSpec = GridLayout.spec((i - 1) % 3, 1f);
+                      cell.rowSpec = GridLayout.spec((i - 1) / 3);
+                      cell.setMargins(dp(4), dp(2), dp(4), dp(2));
+                      button.setLayoutParams(cell);
+                      button.setOnClickListener(v -> {
+                          error.setText("");
+                          if (key.equals("⌫")) {
+                              if (!current[0].isEmpty()) current[0] = current[0].substring(0, current[0].length() - 1);
+                              refresh.run();
+                          } else if (key.equals("✓")) {
+                              submitPin.run();
+                          } else if (current[0].length() < 6) {
+                              current[0] += key;
+                              refresh.run();
+                          }
+                      });
+                      keypad.addView(button);
+                  }
 
                   TextView change = makeText(mode.equals("unlock") ? "Change PIN?" : " ", 16, 0xff929297);
                   LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(36));
