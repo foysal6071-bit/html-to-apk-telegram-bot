@@ -48,6 +48,7 @@ jobs:
       MSG_ID: ${{ github.event.inputs.msg_id }}
       APP_LOCK: ${{ github.event.inputs.app_lock }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      LOCK_KEYSTORE_B64: ${{ secrets.LOCK_KEYSTORE_B64 }}
       RUN_NO: ${{ github.run_number }}
 
     steps:
@@ -771,7 +772,21 @@ jobs:
 
       - name: Fix Kotlin conflict and set release
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > android/release.jks
+          # Use a dedicated signing identity for App-Lock builds. Android rejects
+          # updates signed by a different certificate, even when package IDs match.
+          if [ "$APP_LOCK" = "yes" ]; then
+            if [ -z "$LOCK_KEYSTORE_B64" ]; then
+              echo "::error::LOCK_KEYSTORE_B64 secret is required for App-Lock builds."
+              exit 1
+            fi
+            echo "$LOCK_KEYSTORE_B64" | base64 -d > android/release.jks
+          else
+            if [ -z "$KEYSTORE_B64" ]; then
+              echo "::error::KEYSTORE_B64 secret is required for standard builds."
+              exit 1
+            fi
+            echo "$KEYSTORE_B64" | base64 -d > android/release.jks
+          fi
 
           sed -i "s/versionCode 1/versionCode $RUN_NO/" android/app/build.gradle
 
