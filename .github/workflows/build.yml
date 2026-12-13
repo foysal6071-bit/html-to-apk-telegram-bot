@@ -44,7 +44,6 @@ jobs:
       MODE: ${{ github.event.inputs.mode }}
       APP_LOCK: ${{ github.event.inputs.app_lock }}
       MSG_ID: ${{ github.event.inputs.msg_id }}
-      LOCK_KEYSTORE_B64: ${{ secrets.LOCK_KEYSTORE_B64 }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
     steps:
       - name: Validate URL and signing key before building
@@ -92,7 +91,6 @@ jobs:
       MSG_ID: ${{ github.event.inputs.msg_id }}
       APP_LOCK: ${{ github.event.inputs.app_lock }}
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-      LOCK_KEYSTORE_B64: ${{ secrets.LOCK_KEYSTORE_B64 }}
       LOCK_KEYSTORE_PASSWORD: ${{ secrets.LOCK_KEYSTORE_PASSWORD }}
       RUN_NO: ${{ github.run_number }}
 
@@ -100,16 +98,12 @@ jobs:
       - name: Validate signing key
         shell: bash
         run: |
-          if [ "$APP_LOCK" = "yes" ] && [ -z "$LOCK_KEYSTORE_B64" ]; then
-            echo "::error::LOCK_KEYSTORE_B64 secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          if [ "$APP_LOCK" = "yes" ] && [ -z "$LOCK_KEYSTORE_PASSWORD" ]; then
-            echo "::error::LOCK_KEYSTORE_PASSWORD secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          if [ "$APP_LOCK" != "yes" ] && [ -z "$KEYSTORE_B64" ]; then
+          if [ -z "$KEYSTORE_B64" ]; then
             echo "::error::KEYSTORE_B64 secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ -z "$LOCK_KEYSTORE_PASSWORD" ]; then
+            echo "::error::LOCK_KEYSTORE_PASSWORD secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
             exit 1
           fi
 
@@ -833,21 +827,13 @@ jobs:
 
       - name: Fix Kotlin conflict and set release
         run: |
-          # Use a dedicated signing identity for App-Lock builds. Android rejects
-          # updates signed by a different certificate, even when package IDs match.
-          if [ "$APP_LOCK" = "yes" ]; then
-            if [ -z "$LOCK_KEYSTORE_B64" ]; then
-              echo "::error::LOCK_KEYSTORE_B64 secret is required for App-Lock builds."
-              exit 1
-            fi
-            echo "$LOCK_KEYSTORE_B64" | base64 -d > android/release.jks
-          else
-            if [ -z "$KEYSTORE_B64" ]; then
-              echo "::error::KEYSTORE_B64 secret is required for standard builds."
-              exit 1
-            fi
-            echo "$KEYSTORE_B64" | base64 -d > android/release.jks
+          # Use the same signing identity for standard and App-Lock builds so
+          # APK updates remain installable across both build modes.
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KEYSTORE_B64 secret is required for all builds."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > android/release.jks
 
           sed -i "s/versionCode 1/versionCode $RUN_NO/" android/app/build.gradle
 
