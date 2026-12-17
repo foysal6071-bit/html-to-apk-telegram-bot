@@ -65,7 +65,7 @@ jobs:
           HASH=$(printf '%s' "$TARGET_PKG" | sha256sum | cut -c1-10)
           LAUNCHER_PKG="com.foysal.applauncher.a$HASH"
           echo "TARGET_PKG=$TARGET_PKG" >> "$GITHUB_ENV"
-          echo "APP_LABEL=$SAFE_LABEL" >> "$GITHUB_ENV"
+          echo "APP_LABEL=$SAFE_LABEL Launcher" >> "$GITHUB_ENV"
           echo "LAUNCHER_PKG=$LAUNCHER_PKG" >> "$GITHUB_ENV"
           ICON_PATH=$(sed -n "s/^application-icon-[0-9]*:'\(.*\)'/\1/p" /tmp/badging.txt | head -1)
           if [ -n "$ICON_PATH" ]; then unzip -p target.apk "$ICON_PATH" > /tmp/target-icon.png || true; fi
@@ -178,7 +178,7 @@ jobs:
           const p='android/app/src/main/AndroidManifest.xml';
           let s=fs.readFileSync(p,'utf8');
           const query='<queries><package android:name="'+process.env.TARGET_PKG+'" /></queries>';
-          if(!s.includes(query)) s=s.replace('</manifest>',query+'\\n</manifest>');
+          if(!s.includes(query)) s=s.replace('</manifest>',query+'\n</manifest>');
           fs.writeFileSync(p,s);
           NODE
           npx cap sync
