@@ -178,7 +178,7 @@ jobs:
           const p='android/app/src/main/AndroidManifest.xml';
           let s=fs.readFileSync(p,'utf8');
           const query='<queries><package android:name="'+process.env.TARGET_PKG+'" /></queries>';
-          if(!s.includes(query)) s=s.replace('<application',query+'\\n    <application');
+          if(!s.includes(query)) s=s.replace('<application',query+'\n    <application');
           fs.writeFileSync(p,s);
           NODE
           npx cap sync
