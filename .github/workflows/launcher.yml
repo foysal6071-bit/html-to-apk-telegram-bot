@@ -1,0 +1,222 @@
+name: Build App Launcher APK
+run-name: Launcher for uploaded APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        required: true
+        type: string
+      apk_file_id:
+        required: true
+        type: string
+      build_id:
+        required: true
+        type: string
+      msg_id:
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      CHAT_ID: ${{ inputs.chat_id }}
+      APK_FILE_ID: ${{ inputs.apk_file_id }}
+      MSG_ID: ${{ inputs.msg_id }}
+      RUN_NO: ${{ github.run_number }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android tools and download uploaded APK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq imagemagick unzip
+          mkdir -p "$ANDROID_HOME"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+            unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          FILE_PATH=$(curl -fsS "https://api.telegram.org/bot$BOT_TOKEN/getFile?file_id=$APK_FILE_ID" | jq -r '.result.file_path')
+          test -n "$FILE_PATH" && test "$FILE_PATH" != "null"
+          curl -fsSL "https://api.telegram.org/file/bot$BOT_TOKEN/$FILE_PATH" -o target.apk
+          test -s target.apk
+          aapt dump badging target.apk > /tmp/badging.txt
+          TARGET_PKG=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" /tmp/badging.txt | head -1)
+          APP_LABEL=$(sed -n "s/^application-label:'\(.*\)'/\1/p" /tmp/badging.txt | head -1)
+          test -n "$TARGET_PKG"
+          APP_LABEL=${APP_LABEL:-"Protected App"}
+          SAFE_LABEL=$(printf '%s' "$APP_LABEL" | tr -cd '[:alnum:] _.-' | cut -c1-28)
+          HASH=$(printf '%s' "$TARGET_PKG" | sha256sum | cut -c1-10)
+          LAUNCHER_PKG="com.foysal.applauncher.a$HASH"
+          echo "TARGET_PKG=$TARGET_PKG" >> "$GITHUB_ENV"
+          echo "APP_LABEL=$SAFE_LABEL" >> "$GITHUB_ENV"
+          echo "LAUNCHER_PKG=$LAUNCHER_PKG" >> "$GITHUB_ENV"
+          ICON_PATH=$(sed -n "s/^application-icon-[0-9]*:'\(.*\)'/\1/p" /tmp/badging.txt | head -1)
+          if [ -n "$ICON_PATH" ]; then unzip -p target.apk "$ICON_PATH" > /tmp/target-icon.png || true; fi
+          if [ ! -s /tmp/target-icon.png ]; then
+            echo "No app icon found; using a generated neutral icon."
+            convert -size 512x512 xc:'#17212b' -fill white -gravity center -pointsize 190 -annotate 0 'L' /tmp/target-icon.png
+          fi
+
+      - name: Create Android launcher project
+        run: |
+          mkdir -p www
+          printf '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>' > www/index.html
+          npm init -y
+          npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "$APP_LABEL" "$LAUNCHER_PKG" --web-dir=www
+          npx cap add android
+          ACTIVITY="android/app/src/main/java/${LAUNCHER_PKG//.//}/MainActivity.java"
+          mkdir -p "$(dirname "$ACTIVITY")"
+          cat > "$ACTIVITY" <<'JAVA'
+          package PLACEHOLDER_PACKAGE;
+          import android.app.*;
+          import android.os.*;
+          import android.content.*;
+          import android.graphics.Color;
+          import android.text.InputType;
+          import android.view.*;
+          import android.widget.*;
+          import android.content.pm.PackageManager;
+          import com.getcapacitor.BridgeActivity;
+          import java.security.MessageDigest;
+          import java.security.SecureRandom;
+          import java.nio.charset.StandardCharsets;
+
+          public class MainActivity extends BridgeActivity {
+            private static final String TARGET = "PLACEHOLDER_TARGET";
+            private static final String PREF = "private_launcher";
+            private boolean dialogOpen = false;
+
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().setStatusBarColor(Color.rgb(18,22,30));
+              getWindow().setNavigationBarColor(Color.rgb(18,22,30));
+            }
+            @Override protected void onResume() {
+              super.onResume();
+              if (!dialogOpen) showGate();
+            }
+            private String hash(String salt, String pin) throws Exception {
+              byte[] b = MessageDigest.getInstance("SHA-256").digest((salt+":"+pin).getBytes(StandardCharsets.UTF_8));
+              StringBuilder s = new StringBuilder();
+              for(byte x:b) s.append(String.format("%02x", x & 255));
+              return s.toString();
+            }
+            private void showGate() {
+              dialogOpen = true;
+              android.content.SharedPreferences p = getSharedPreferences(PREF, MODE_PRIVATE);
+              boolean setup = p.contains("hash");
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(1); box.setPadding(48,36,48,24);
+              box.setBackgroundColor(Color.rgb(24,29,39));
+              TextView title = new TextView(this);
+              title.setText(setup ? "Enter PIN" : "Create a PIN");
+              title.setTextColor(Color.WHITE); title.setTextSize(23); title.setGravity(Gravity.CENTER);
+              box.addView(title);
+              EditText pin = new EditText(this);
+              pin.setTextColor(Color.WHITE); pin.setHintTextColor(0xffaab3c2);
+              pin.setHint("4–6 digit PIN"); pin.setGravity(Gravity.CENTER);
+              pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+              box.addView(pin);
+              AlertDialog d = new AlertDialog.Builder(this).setView(box)
+                .setCancelable(false)
+                .setPositiveButton(setup ? "UNLOCK" : "SAVE", null).create();
+              d.setOnShowListener(v -> d.getButton(-1).setOnClickListener(w -> {
+                String value = pin.getText().toString();
+                if (!value.matches("[0-9]{4,6}")) { pin.setError("Enter 4–6 digits"); return; }
+                try {
+                  if (!setup) {
+                    byte[] saltBytes = new byte[16]; new SecureRandom().nextBytes(saltBytes);
+                    StringBuilder salt = new StringBuilder();
+                    for(byte x:saltBytes) salt.append(String.format("%02x", x & 255));
+                    p.edit().putString("salt",salt.toString()).putString("hash",hash(salt.toString(),value)).apply();
+                    d.dismiss(); dialogOpen=false; launchTarget();
+                  } else if (hash(p.getString("salt",""),value).equals(p.getString("hash",""))) {
+                    d.dismiss(); dialogOpen=false; launchTarget();
+                  } else { pin.setError("Incorrect PIN"); pin.setText(""); }
+                } catch(Exception e) { pin.setError("Could not verify PIN"); }
+              }));
+              d.setOnCancelListener(v -> dialogOpen=false);
+              d.show();
+            }
+            private void launchTarget() {
+              try {
+                Intent i = getPackageManager().getLaunchIntentForPackage(TARGET);
+                if (i == null) {
+                  new AlertDialog.Builder(this).setMessage("Install the original app first, then open this Launcher again.")
+                    .setPositiveButton("OK",(a,b)->{}).show();
+                  return;
+                }
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+              } catch(Exception e) {
+                Toast.makeText(this,"Could not open the app.",Toast.LENGTH_LONG).show();
+              }
+            }
+          }
+          JAVA
+          sed -i "s/PLACEHOLDER_PACKAGE/$LAUNCHER_PKG/g; s/PLACEHOLDER_TARGET/$TARGET_PKG/g" "$ACTIVITY"
+          node - <<'NODE'
+          const fs=require('fs');
+          const p='android/app/src/main/AndroidManifest.xml';
+          let s=fs.readFileSync(p,'utf8');
+          if(!s.includes('android.permission.QUERY_ALL_PACKAGES')) s=s.replace('</manifest>','  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />\n</manifest>');
+          fs.writeFileSync(p,s);
+          NODE
+          npx cap sync
+          RES=android/app/src/main/res
+          rm -rf "$RES/mipmap-anydpi-v26"
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d=${pair%%:*}; z=${pair##*:}
+            mkdir -p "$RES/mipmap-$d"
+            convert /tmp/target-icon.png -resize "${z}x${z}" "$RES/mipmap-$d/ic_launcher.png"
+            cp "$RES/mipmap-$d/ic_launcher.png" "$RES/mipmap-$d/ic_launcher_round.png"
+          done
+          sed -i "s/versionCode 1/versionCode $RUN_NO/" android/app/build.gradle
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+            buildTypes {
+              release {
+                minifyEnabled false
+                signingConfig signingConfigs.debug
+              }
+            }
+          }
+          GRADLE
+
+      - name: Build launcher APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Send launcher APK to Telegram
+        run: |
+          curl -fsS -F chat_id="$CHAT_ID" \
+            -F "document=@android/app/build/outputs/apk/release/app-release.apk;filename=${APP_LABEL} Launcher.apk" \
+            -F caption="Your separate app launcher is ready. Install the original app too. PIN protects launches made through this Launcher." \
+            "https://api.telegram.org/bot$BOT_TOKEN/sendDocument"
+
+      - name: Update status
+        if: always()
+        run: |
+          if [ -z "$MSG_ID" ]; then exit 0; fi
+          if [ "${{ job.status }}" = "success" ]; then T="Launcher APK sent successfully."; else T="Launcher build failed. Check the uploaded APK and try again."; fi
+          curl -s "https://api.telegram.org/bot$BOT_TOKEN/editMessageText" -d chat_id="$CHAT_ID" -d message_id="$MSG_ID" --data-urlencode "text=$T" -d reply_markup='{"inline_keyboard":[]}'
