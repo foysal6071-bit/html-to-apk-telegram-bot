@@ -67,6 +67,7 @@ jobs:
           echo "TARGET_PKG=$TARGET_PKG" >> "$GITHUB_ENV"
           echo "APP_LABEL=$SAFE_LABEL Launcher" >> "$GITHUB_ENV"
           echo "LAUNCHER_PKG=$LAUNCHER_PKG" >> "$GITHUB_ENV"
+          export TARGET_PKG LAUNCHER_PKG
           ICON_PATH=$(sed -n "s/^application-icon-[0-9]*:'\(.*\)'/\1/p" /tmp/badging.txt | head -1)
           if [ -n "$ICON_PATH" ]; then unzip -p target.apk "$ICON_PATH" > /tmp/target-icon.png || true; fi
           if [ ! -s /tmp/target-icon.png ]; then
