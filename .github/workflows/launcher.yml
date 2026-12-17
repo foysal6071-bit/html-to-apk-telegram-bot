@@ -51,6 +51,7 @@ jobs:
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           FILE_PATH=$(curl -fsS "https://api.telegram.org/bot$BOT_TOKEN/getFile?file_id=$APK_FILE_ID" | jq -r '.result.file_path')
           test -n "$FILE_PATH" && test "$FILE_PATH" != "null"
           curl -fsSL "https://api.telegram.org/file/bot$BOT_TOKEN/$FILE_PATH" -o target.apk
