@@ -44,7 +44,6 @@ jobs:
       MODE: ${{ github.event.inputs.mode }}
       APP_LOCK: ${{ github.event.inputs.app_lock }}
       MSG_ID: ${{ github.event.inputs.msg_id }}
-      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
     steps:
       - name: Validate URL and signing key before building
         id: check
@@ -90,23 +89,9 @@ jobs:
       ICON_ID: ${{ github.event.inputs.icon_id }}
       MSG_ID: ${{ github.event.inputs.msg_id }}
       APP_LOCK: ${{ github.event.inputs.app_lock }}
-      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-      LOCK_KEYSTORE_PASSWORD: ${{ secrets.LOCK_KEYSTORE_PASSWORD }}
       RUN_NO: ${{ github.run_number }}
 
     steps:
-      - name: Validate signing key
-        shell: bash
-        run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::KEYSTORE_B64 secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          if [ -z "$LOCK_KEYSTORE_PASSWORD" ]; then
-            echo "::error::LOCK_KEYSTORE_PASSWORD secret is missing. Add it in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -827,14 +812,8 @@ jobs:
 
       - name: Fix Kotlin conflict and set release
         run: |
-          # Use the same signing identity for standard and App-Lock builds so
-          # APK updates remain installable across both build modes.
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::KEYSTORE_B64 secret is required for all builds."
-            exit 1
-          fi
-          echo "$KEYSTORE_B64" | base64 -d > android/release.jks
-
+          # Use Gradle's built-in debug key to sign the release APK.
+          # No custom keystore or GitHub signing secrets are required.
           sed -i "s/versionCode 1/versionCode $RUN_NO/" android/app/build.gradle
 
           cat >> android/app/proguard-rules.pro << 'EOF'
@@ -858,20 +837,11 @@ jobs:
                   abortOnError false
               }
 
-              signingConfigs {
-                  release {
-                      storeFile file("../release.jks")
-                      storePassword System.getenv("LOCK_KEYSTORE_PASSWORD")
-                      keyAlias "app-lock"
-                      keyPassword System.getenv("LOCK_KEYSTORE_PASSWORD")
-                  }
-              }
-
               buildTypes {
                   release {
                       minifyEnabled true
                       shrinkResources true
-                      signingConfig signingConfigs.release
+                      signingConfig signingConfigs.debug
                       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
                   }
               }
